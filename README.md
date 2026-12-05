@@ -61,6 +61,7 @@ O Host prefere **bloquear** a operar com dados que não fecham. Se aparecer `RES
 
 ## Estado do projeto e roadmap
 - **Hoje:** Binance Spot, par BTC/USDT.
+- Link para abrir conta na binance: https://www.binance.com/register?ref=212363897 
 - **Ideias futuras** (contribuições bem-vindas): modo de simulação sem dinheiro real; acumulador de poeira (resíduos abaixo do mínimo); suporte a outras corretoras via `ccxt` — cada corretora tem taxas, quantidades mínimas, nomes de parâmetros e históricos diferentes, então exige um adaptador e testes reais por corretora; instalador com Python embutido.
 
 ## Testes
@@ -72,8 +73,21 @@ python tests/test_reserva_e_taxas.py
 Leia o [`CONTRIBUTING.md`](CONTRIBUTING.md). Relatos de uso real (como você opera na sua conta) ajudam muito a achar casos que o robô ainda não conhece.
 
 ## Doação (opcional)
-O uso é gratuito. Se quiser ajudar, doação voluntária em Bitcoin:
-`bc1qg29heq9n8nmvve4mn59strtsjte7zrgl5chakq`
+O uso é gratuito. Se quiser ajudar no desenvolvimento, doação voluntária 
+Bitcoin:
+bc1qg29heq9n8nmvve4mn59strtsjte7zrgl5chakq
+
+USDT: BSC BNB Smart Chain (BEP20)
+0x2136e390bd6db0fda345aa9a7764795c72f12296
+
+USDT: TRON Tron
+TPSsPvudggKmKMaqKLUfb1ponDD54488Tw 
+
+confira a rede a ser enviada rede diferente os fundos serao perdidos ou retornados a carteira de origem 
+
 
 ## Licença
 [MIT](LICENSE) — uso livre, **sem garantia de qualquer tipo**.
+
+
+                                                                    Eclesiastes 11:1-2
