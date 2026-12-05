@@ -1,0 +1,15 @@
+# Dados e segredos do usuario - NUNCA publicar
+livro_contabil_pbq.json
+livro_contabil_pbq.json.tmp
+movimentos_externos_locais.json
+.env
+*.key
+
+# Registros e relatorios locais
+*.log
+diagnostico_btc_*.txt
+
+# Gerados automaticamente
+__pycache__/
+*.pyc
+Host3_Iniciar.exe
