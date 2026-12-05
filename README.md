@@ -1,4 +1,9 @@
 # Host 3 — Plataforma Bitcoin Quântica (PBQ)
+> ## 🚀 Começo rápido (Windows)
+> 1. Instale o **Python** em https://www.python.org/downloads/ (marque **Add python.exe to PATH**).
+> 2. **Só na primeira vez:** dê dois cliques em **`INSTALAR_DEPENDENCIAS.bat`** e espere terminar.
+> 3. Dê dois cliques em **`ABRIR_HOST3.vbs`**. Sem o passo 2, o Host não abre.
+> 4. A mensagem "IA: consulta indisponível" é normal sem o Ollama. O robô funciona sem ele.
 
 Robô de acompanhamento e negociação de **BTC/USDT no mercado Spot da Binance**, com painel em Streamlit,
 inicialização por dois cliques no Windows e IA local opcional (Ollama). Projeto **open source, gratuito e em fase BETA**.
