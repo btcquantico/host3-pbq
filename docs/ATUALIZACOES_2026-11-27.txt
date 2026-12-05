@@ -1,0 +1,55 @@
+HOST 3 — ATUALIZAÇÃO IA LOCAL | 27/11/2026
+
+Base: pacote Host3_ATUALIZADO_INICIALIZADOR_E_RETIRADAS_2026-11-24(1).
+
+Atualizações aplicadas:
+- Chat individual com Qwen: timeout de 300 segundos.
+- Reunião da mesa: timeout de 120 segundos por parecer especialista.
+- Síntese final do Gerente-Geral: timeout mínimo de 180 segundos.
+- Orçamento de saída: chat 650 tokens; análise estruturada 600; especialistas 220; síntese final 550.
+- Contexto do Ollama mantido em 4096 tokens para compatibilidade com a configuração existente do Qwen 2.5 3B.
+- Instruções explícitas para não confundir saldo BTC zerado com venda e para não inventar posição short em mercado Spot.
+- Snapshot da IA agora informa estado da posição PBQ e tipo de mercado Spot.
+- Inicializadores e scripts de criação do executável foram preservados.
+
+Segurança preservada: Binance Spot, sem margem/futuros, sem função de retirada/transferência, sem liberação manual de ordens.
+
+
+ATUALIZAÇÃO DE LAYOUT — 27/11/2026
+- Painéis Central dos Robôs, IA Central, Fibonacci/Tendência Swing, Posição atual, Chat dos Robôs, Histórico de operações, Histórico de ciclo e Ativos encontrados iniciam recolhidos e abrem individualmente por clique.
+- O painel anteriormente chamado 'Histórico de decisões' foi renomeado para 'Histórico de ciclo', preservando os registros existentes.
+- Nenhuma regra de negociação, lote, saldo ou autorização de ordens foi alterada nesta atualização de layout.
+
+
+EVOLUCAO DO LIVRO CONTABIL PBQ — 28/11/2026
+- Criado livro_contabil_pbq.json, salvo automaticamente ao lado de Host3_IA_Central_Reuniao.py. Ele guarda lotes PBQ ativos, histórico realizado, entradas externas, IDs de fills já processados e o último checkpoint temporal. Não grava API Key nem API Secret.
+- Na primeira inicialização sem livro válido, o Host 3 faz a reconstrução histórica disponível na Binance (até 1000 ordens e 1000 fills). Se a consulta atingir o limite, não aceita o checkpoint e mantém a execução bloqueada para evitar uma migração incompleta.
+- Depois de um checkpoint válido, o Host 3 consulta somente uma janela incremental recente, com sobreposição de 2 minutos e deduplicação por trade ID. Os lotes ativos são atualizados; lotes encerrados continuam no histórico, mas não são recalculados a cada reinício.
+- Compras e vendas Spot que não tenham identificador PBQ_ são reconhecidas como movimentações externas. Compras externas entram no saldo externo e não alteram custo médio, lote ou meta PBQ. Vendas externas só consomem saldo externo; se não houver saldo externo suficiente, a reconciliação fica pendente e os PBQs não são consumidos automaticamente.
+- Cada atualização do livro é gravada de forma atômica (arquivo temporário + substituição). Estados pendentes também são preservados para evitar duplicação de fills após reinício.
+- O livro é revalidado contra o BTC total da Binance. Qualquer diferença não explicada mantém bot_estado_recuperado/bot_custo_validado falsos e bloqueia novas ordens. Com saldo conciliado, as regras existentes do Gerente, Risco, limites, lote, preço e autorização explícita continuam obrigatórias.
+- Faça backup do livro_contabil_pbq.json junto com o código. Mantenha esse arquivo na mesma pasta do Host3_IA_Central_Reuniao.py para preservar a continuidade entre reinicializações.
+
+VALIDACAO DESTA ENTREGA
+- Compilação sintática Python executada para Host3_IA_Central_Reuniao.py e ia_cerebro.py.
+- Não foi possível testar chamadas autenticadas na conta Binance do usuário neste ambiente. A primeira execução local deve ser observada; não ligar a autorização real até o painel mostrar RECONCILIAÇÃO CONFIRMADA e a quantidade dos PBQs ativos bater com a Binance.
+
+
+INICIALIZADOR DE DOIS CLIQUES — 28/11/2026
+- Incluído ABRIR_HOST3.vbs como entrada direta para iniciar o Host 3 com dois cliques na própria pasta, sem precisar gerar primeiro um executável.
+- Host3_Iniciar.ps1 inicia o Streamlit de forma oculta na porta 8503, verifica se já existe uma instância e abre o navegador automaticamente.
+- Logs locais: Host3_execucao.log e Host3_erros.log. O método anterior de criação de Host3_Iniciar.exe foi mantido como alternativa.
+
+CORRECAO DE SEGREGACAO PBQ / SALDO EXTERNO — 28/11/2026
+- O livro PBQ deixa de exigir igualdade entre PBQ + entradas externas conhecidas e o BTC total da carteira. BTC excedente sem classificação não é atribuído aos robôs e, por si só, não bloqueia a continuidade dos lotes PBQ.
+- A validação operacional exige que os lotes PBQ estejam identificados no livro e que o BTC livre da Binance cubra integralmente a soma dos lotes PBQ ativos. Se o saldo livre ficar abaixo dessa reserva, compra/venda real permanece bloqueada.
+- Antes de uma venda, o Executor confere novamente se o saldo livre cobre o total de BTC reservado a TODOS os lotes PBQ. Não reduz silenciosamente a ordem ao saldo livre, nem pode consumir a reserva dos demais lotes.
+- Cada venda continua vinculada ao lote autorizado pelo Gerente e à meta líquida. BTC externo, conversões e depósitos não entram no custo médio nem nas metas PBQ.
+- O valor da diferença entre o livro total e a carteira é exibido apenas como informativo; não é tratado como capital dos robôs.
+- O histórico PBQ, IDs de ordens/fills, taxas, regras de Risco, Gerente, limites, cooldown e autorização explícita foram preservados.
+- IMPORTANTE: ao atualizar, mantenha o arquivo existente livro_contabil_pbq.json na mesma pasta do Host3_IA_Central_Reuniao.py. Não o apague nem substitua por um arquivo vazio; ele preserva o checkpoint e os lotes já recuperados.
+- Verificação realizada: compilação sintática Python e integridade do ZIP. Não foi possível realizar teste autenticado na conta Binance; primeiro confira o diagnóstico e mantenha a autorização real desligada até confirmar que a reserva PBQ está coberta pelo saldo livre.
+
+
+CORREÇÃO PBQ — 28/11/2026
+A recuperação inicial valida os lotes PBQ contra o BTC livre da Binance. Diferenças externas, conversões ou débitos sem classificação não bloqueiam por si só lotes PBQ comprovados quando o saldo livre cobre toda a reserva PBQ. O Executor continua verificando a cobertura integral dos lotes antes de vender; nunca pode consumir BTC externo. Se o saldo livre ficar abaixo da reserva PBQ, as operações continuam bloqueadas.

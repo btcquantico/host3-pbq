@@ -1,0 +1,18 @@
+HOST 3 — ATUALIZAÇÃO 2026-12-04 (taxa em BTC e ajuste de reserva PBQ)
+
+PROBLEMA CORRIGIDO
+- A compra ao vivo consultava a ordem com fetch_order, e a Binance NÃO devolve comissões nessa
+  consulta. Quando a taxa era paga em BTC, o lote era gravado pelo valor BRUTO em vez do líquido.
+  Na venda, os poucos satoshis que faltavam saíam do BTC de OUTROS lotes sem baixa no livro,
+  e a diferença se acumulava até gerar "RESERVA PBQ NÃO COBERTA".
+
+MUDANÇAS
+1) completar_taxas_ordem: recupera a comissão da resposta original da criação da ordem ou dos
+   trades da ordem, na compra e na venda. O lote já nasce líquido.
+2) Resíduo abaixo do mínimo da Binance (0,00001 BTC) continua reservado, mas o Gerente o ignora e
+   ele não trava a venda dos demais lotes.
+3) Ajuste de reserva PBQ MANUAL: para faltas de até 0,00001 BTC aparece um painel com confirmação.
+   Reduz os lotes mais antigos, mantém o custo pago e grava o ajuste (bot_ajustes_reserva) no livro.
+4) Movimentos externos (cartão, conversões) saem do código e vão para movimentos_externos_locais.json.
+5) Painéis (Central dos Robôs, IA Central, Fibonacci, Posição atual, Chat, Históricos) voltam a ser
+   st.expander nativos, estáveis com a atualização automática de 5 segundos.

@@ -1,0 +1,22 @@
+{
+  "_aviso": "Copie este arquivo para movimentos_externos_locais.json e preencha com os SEUS movimentos. Nunca publique o arquivo real.",
+  "entradas": [
+    {
+      "id": "EXEMPLO_CONVERSAO_001",
+      "tipo": "Conversão manual de pequenas quantias",
+      "data": "01/01/2026 10:00",
+      "btc": 1e-06
+    }
+  ],
+  "saidas": [
+    {
+      "id": "EXEMPLO_CARTAO_001",
+      "tipo": "Pagamento do cartão — débito externo",
+      "data": "01/01/2026 10:00:00",
+      "btc": 0.0001,
+      "usdt": 0.0,
+      "usdc": 0.0,
+      "observacao": "Débito em BTC da Conta Spot informado no extrato."
+    }
+  ]
+}

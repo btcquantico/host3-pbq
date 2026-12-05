@@ -1,0 +1,122 @@
+PLATAFORMA BITCOIN QUANTICA — HOST 3 | PACOTE COM EXECUÇÃO REAL SPOT
+
+O QUE ESTA VERSAO ALTERA
+- Qwen local integrado e disponível automaticamente no Host 3. Não há botão para ligar/desligar a IA.
+- O Qwen só é chamado quando o usuário envia uma pergunta, pede uma análise ou solicita uma reunião; não é chamado a cada atualização visual.
+- O chat permite conversar diretamente com “IA Central”, com cada robô individualmente ou com “Todos”.
+- A reunião “Todos” consulta cinco especialistas em chamadas separadas: Técnico, Fluxo, Macro, Risco e Fibonacci. O Gerente-Geral recebe os pareceres e fala por último.
+- Se um especialista falhar ou atingir o tempo limite, a reunião continua. A falha aparece como SEM DADOS e o Gerente deve considerar essa ausência.
+- O Ollama recebe keep_alive de 10 minutos e contexto de 4096 tokens para reduzir recargas do modelo.
+- A verificação PBQ confirma os lotes do robô e exige que o BTC LIVRE cubra integralmente a reserva de todos os lotes PBQ ativos. BTC excedente da carteira não é atribuído aos robôs nem bloqueia por si só a recuperação.
+- A taxa reportada no campo bruto commission/commissionAsset da Binance também é considerada quando o CCXT não fornece fees normalizadas.
+
+MODO REAL E SEGURANCA OPERACIONAL
+- EXECUCAO_REAL_HABILITADA = True e MODO_REAL_TRADING = True nesta versão: o código está habilitado para enviar ordens reais Spot à Binance.
+- O envio não começa sozinho: o usuário precisa conectar a API Binance e ligar explicitamente “Robôs ligados — AUTORIZAR OPERAÇÕES REAIS” no painel.
+- Com o botão ligado, o programa pode enviar compras e vendas reais automaticamente quando a estratégia autorizar. Confirme cuidadosamente o saldo e os valores antes de ligar.
+- Compras: exigem consenso COMPRA, Técnico + Fluxo + Macro em COMPRA, Risco em APROVAR, recuperação PBQ reconciliada, custo validado, saldo USDT suficiente, mínimo de ordem de 11 USDT, espaço na posição e cooldown.
+- Vendas: são por lote PBQ identificado; exigem lote com lucro líquido mínimo de 3%, preço e saldo BTC revalidados na Binance. Um sinal VENDA isolado não liquida lotes abaixo da meta.
+- A proteção extrema em queda de 6% registra alerta e mantém a posição; não é uma venda automática. Esta estratégia prioriza acumulação e pode manter BTC em prejuízo por tempo indeterminado.
+- Limites padrão desta versão: 11 USDT por entrada e 60 USDT de posição máxima. O painel permite alterar os valores; confira-os antes de autorizar.
+- Configure a API Binance com leitura e Spot Trading habilitados e saques/retiradas desabilitados. Retiradas não são aceitas pela aplicação e não existem funções de saque ou transferência; ainda assim, mantenha Withdrawals desabilitado e confira as permissões diretamente na Binance.
+- A IA Qwen é consultiva: chat e reunião não autorizam nem executam ordens.
+- As validações internas da estratégia permanecem ativas: saldo, reconciliação, identificação de lote, preço, quantidade, consenso, aprovação de Risco, limites e prevenção de ordens duplicadas. Elas não devem ser removidas.
+- As conversões manuais e o resgate Simple Earn são entradas externas confirmadas, separadas dos lotes PBQ; reconciliam a quantidade total, mas não entram no preço médio nem na meta dos lotes do robô.
+- Taxas em BTC são descontadas da quantidade líquida comprada e contabilizadas nas saídas. Outras moedas de comissão, como BNB, precisam de validação específica.
+
+1) PRE-REQUISITOS
+No Windows, deixe o Ollama instalado e aberto:
+https://ollama.com/download/windows
+
+No CMD, confira o modelo:
+    ollama list
+
+Se necessário:
+    ollama pull qwen2.5:3b
+
+2) EXTRAIR
+Extraia o ZIP em uma pasta nova e mantenha estes arquivos juntos:
+- Host3_IA_Central_Reuniao.py
+- ia_cerebro.py
+- LEIA_PRIMEIRO_IA_LOCAL.txt
+
+3) ABRIR O HOST 3 COM DOIS CLIQUES
+Depois de extrair o ZIP, mantenha os arquivos juntos na mesma pasta. Para iniciar, dê dois cliques em ABRIR_HOST3.vbs. Ele chama o inicializador silencioso, inicia o Streamlit na porta 8503 e abre o navegador automaticamente. Se o Host 3 já estiver rodando, apenas abre a página existente, evitando iniciar outra cópia.
+
+O inicializador grava os registros em Host3_execucao.log e Host3_erros.log, na própria pasta. Se houver erro de inicialização, uma janela mostrará a orientação e o arquivo de log ajudará no diagnóstico. Python, Streamlit e Ollama continuam sendo pré-requisitos.
+
+A opção antiga também foi mantida: CRIAR_EXECUTAVEL.bat pode criar Host3_Iniciar.exe para quem preferir usar o executável.
+
+4) EXECUTAR MANUALMENTE (ALTERNATIVA)
+Abra o CMD dentro da pasta que contém o arquivo Python e execute:
+    python -m streamlit run Host3_IA_Central_Reuniao.py --server.port 8503
+
+Abra:
+    http://localhost:8503
+
+5) TESTAR O CHAT
+- Selecione “IA Central” para conversar somente com o Qwen.
+- Selecione Técnico, Fluxo, Macro, Risco, Fibonacci ou Gerente para consultar um papel específico.
+- Selecione “Todos” para iniciar a reunião dos cinco especialistas; o Gerente-Geral responde no final.
+- O histórico visível mantém as 10 mensagens mais recentes.
+
+6) CONFERENCIAS ANTES DO TESTE REAL
+Os dois arquivos Python foram compilados sem erros nesta revisão. Isso não substitui o teste do Ollama nem a conferência do histórico completo da Binance no computador do usuário.
+Antes de ligar “Robôs ligados”, confirme a reconciliação PBQ, os lotes abertos, o saldo livre suficiente para cobrir a reserva PBQ, o capital por entrada, o limite máximo da posição e as permissões da chave API. BTC externo excedente não integra o capital dos robôs.
+Esta compilação está habilitada para ordens reais Spot. O botão de autorização inicia a operação automática sob as regras descritas acima.
+
+Se houver erro, copie a mensagem completa do terminal e envie para diagnóstico.
+
+
+RECUPERAÇÃO PBQ — AJUSTE DE 11/11/2026
+- As taxas de compra cobradas em BTC são descontadas da quantidade líquida recebida.
+- As taxas de venda cobradas em BTC também reduzem o inventário consumido.
+- O histórico informado pelo usuário foi registrado como entradas externas: conversões de pequenas quantias = 0.00000543 BTC; resgate Simple Earn = 0.00000001 BTC.
+- Essas entradas reconciliam a quantidade e permanecem fora do preço médio e do resultado dos lotes PBQ. O custo histórico externo pode continuar pendente sem bloquear os lotes próprios.
+- O custo das conversões externas não bloqueia os lotes PBQ; a quantidade externa permanece separada e fora da rentabilidade do robô.
+
+
+ATUALIZAÇÃO 11/11/2026 — LOTES INDEPENDENTES E CHAT
+- O PBQ acompanha cada compra como lote independente, com sua própria meta de +3% líquido após as taxas estimadas/registradas.
+- Uma compra antiga negativa não impede a realização de outro lote que já atingiu sua meta.
+- Conversões externas e resgates ficam separados; não entram no preço médio nem na rentabilidade dos lotes PBQ. O excedente permanece protegido como saldo externo/não atribuído.
+- O custo histórico das altcoins convertidas não bloqueia os lotes próprios quando as ordens PBQ estão comprovadas e a quantidade total bate com a Binance.
+- Chat individual com Qwen para Técnico, Fluxo, Macro, Risco, Fibonacci e Gerente; “Todos” continua fazendo reunião e o Gerente conclui por último.
+- A IA é consultiva: chat e reunião não enviam nem autorizam ordens.
+
+
+SAÍDAS EXTERNAS (CARTÃO BINANCE, CONVERSÕES)
+- Débitos que não são ordens do robô (ex.: pagamento do cartão em BTC) devem ser registrados em
+  movimentos_externos_locais.json (veja o arquivo de exemplo). Sem isso, a carteira parece ter menos BTC
+  que os lotes e o robô bloqueia por segurança.
+
+
+ATUALIZAÇÃO 24/11/2026 — INICIALIZADOR E TEXTO DE RETIRADAS
+- O texto do painel informa: “Retiradas não são aceitas pela aplicação.”
+- Incluídos Host3_Iniciar.cs, CRIAR_EXECUTAVEL.ps1 e CRIAR_EXECUTAVEL.bat. No Windows, execute CRIAR_EXECUTAVEL.bat uma vez para gerar Host3_Iniciar.exe; depois, use o .exe para abrir o Host 3 com dois cliques.
+- O inicializador verifica a porta 8503 antes de iniciar o Streamlit e abre o navegador. Requer Python e Streamlit instalados e disponíveis no PATH.
+- As validações próprias da estratégia PBQ foram preservadas. Nenhuma trava de reconciliação, saldo, risco, consenso, limite ou prevenção de duplicidade foi desativada.
+
+
+LIVRO CONTABIL PBQ (ATUALIZACAO 28/11/2026)
+O Host 3 cria automaticamente o arquivo livro_contabil_pbq.json na mesma pasta do script principal. Esse arquivo mantém a memória contábil dos PBQs ativos, o histórico realizado, entradas externas e IDs dos fills já processados. Ele não contém API Key nem API Secret.
+
+IMPORTANTE:
+- Mantenha livro_contabil_pbq.json junto do Host3_IA_Central_Reuniao.py. Faça backup dos dois.
+- Na primeira migração, o Host 3 precisa consultar o histórico disponível da Binance. Depois, passa a buscar somente eventos novos em janela incremental.
+- Compras externas Spot ficam separadas dos lotes PBQ; não alteram o preço médio nem a meta individual dos lotes.
+- Se aparecer RECONCILIAÇÃO PENDENTE, diferença de saldo ou erro de sincronização, não autorize operações reais. Aguarde RECONCILIAÇÃO CONFIRMADA.
+- Mesmo após a confirmação, as proteções atuais permanecem: autorização explícita no painel, Gerente, Risco, identificação do lote, saldo, limites e validação de preço.
+
+ATUALIZACAO PBQ — SEGREGACAO DE SALDO EXTERNO (28/11/2026)
+O Host 3 agora controla os BTC PBQ pelos lotes comprovados no livro contábil. Ele não exige que o total da carteira Binance seja igual ao PBQ mais entradas externas conhecidas: BTC excedente permanece externo/não atribuído e não é usado para calcular lotes, custo médio ou metas.
+
+Proteção para vendas: antes de vender um lote, o Executor confere se o BTC livre da Binance cobre a soma de TODOS os lotes PBQ ainda abertos. Se não cobrir, bloqueia a venda. A ordem não é reduzida silenciosamente para usar saldo insuficiente. As regras do Gerente, Risco, meta líquida, limites e autorização explícita continuam obrigatórias.
+
+ATENÇÃO NA ATUALIZAÇÃO: mantenha o arquivo livro_contabil_pbq.json que já existe na pasta atual do Host 3. Ele contém o checkpoint e os lotes reconhecidos. Não apague esse arquivo. Extraia o novo ZIP sobre a pasta atual, substituindo os arquivos do programa, mas preservando o livro JSON.
+
+Para iniciar, dê dois cliques em ABRIR_HOST3.vbs. O inicializador abre o Host 3 na porta 8503 e o navegador automaticamente.
+
+
+CORREÇÃO PBQ — 28/11/2026
+A recuperação inicial valida os lotes PBQ contra o BTC livre da Binance. Diferenças externas, conversões ou débitos sem classificação não bloqueiam por si só lotes PBQ comprovados quando o saldo livre cobre toda a reserva PBQ. O Executor continua verificando a cobertura integral dos lotes antes de vender; nunca pode consumir BTC externo. Se o saldo livre ficar abaixo da reserva PBQ, as operações continuam bloqueadas.
