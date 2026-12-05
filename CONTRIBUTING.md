@@ -5,7 +5,7 @@ Este projeto está em **beta** e cada pessoa usa a corretora de um jeito. Relato
 ## Antes de publicar qualquer coisa
 **Nunca** poste: API Key, API Secret, token do Telegram, prints com chaves, nem os arquivos
 `livro_contabil_pbq.json` e `movimentos_externos_locais.json` sem revisar. Se uma chave vazou,
-**apague-a na Binance e crie outra**.
+**apague-a na Binance e gere outra**.
 
 ## Relatar um erro
 1. Rode `ferramentas/diagnostico_btc.py` (somente leitura; use chave só de leitura).
