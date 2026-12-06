@@ -80,12 +80,15 @@ Leia o [`CONTRIBUTING.md`](CONTRIBUTING.md). Relatos de uso real (como você ope
 ## Doação (opcional)
 O uso é gratuito. Se quiser ajudar no desenvolvimento, doação voluntária 
 Bitcoin:
+
 bc1qg29heq9n8nmvve4mn59strtsjte7zrgl5chakq
 
 USDT: BSC BNB Smart Chain (BEP20)
+
 0x2136e390bd6db0fda345aa9a7764795c72f12296
 
 USDT: TRON Tron
+
 TPSsPvudggKmKMaqKLUfb1ponDD54488Tw 
 
 confira a rede a ser enviada rede diferente os fundos serao perdidos ou retornados a carteira de origem 
@@ -95,4 +98,4 @@ confira a rede a ser enviada rede diferente os fundos serao perdidos ou retornad
 [MIT](LICENSE) — uso livre, **sem garantia de qualquer tipo**.
 
 
-                                                                    Eclesiastes 11:1-2
+                                                                                     Eclesiastes 11:1-2
