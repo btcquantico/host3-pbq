@@ -117,6 +117,25 @@ def _chamar_ollama(modelo, mensagens, timeout=120, max_tokens=350, temperatura=0
     return _extrair_texto_ollama(payload)
 
 
+EXEMPLO_JSON_ANALISE = (
+    '{"sinal":"AGUARDAR","confianca":55,"resumo":"frase curta","riscos":["risco 1"],"justificativa":"frase curta"}'
+)
+
+
+def _analise_valida(texto):
+    """True se o texto é um JSON (objeto) com 'sinal' e 'resumo' ou 'justificativa'."""
+    candidato = str(texto or "").strip()
+    if candidato.startswith("```"):
+        candidato = candidato.strip("`")
+        if candidato.lower().startswith("json"):
+            candidato = candidato[4:].strip()
+    try:
+        dados = json.loads(candidato)
+    except Exception:
+        return False
+    return isinstance(dados, dict) and "sinal" in dados and ("resumo" in dados or "justificativa" in dados)
+
+
 def consultar_ia(api_key, snapshot, pergunta=None, modelo=MODELO_PADRAO, timeout=300):
     """Consulta o modelo local. api_key é mantido por compatibilidade e ignorado."""
     modelo = str(modelo or MODELO_PADRAO).strip()
@@ -135,7 +154,8 @@ def consultar_ia(api_key, snapshot, pergunta=None, modelo=MODELO_PADRAO, timeout
             "(OBSERVAR, AGUARDAR, COMPRA ou VENDA), confianca (0 a 100, confiança na leitura, "
             "não probabilidade garantida), resumo, riscos (lista) e justificativa. "
             "Não transforme o sinal em ordem. Se os dados forem insuficientes ou conflitantes, "
-            "use OBSERVAR ou AGUARDAR.\nSnapshot:\n" + contexto
+            "use OBSERVAR ou AGUARDAR. Formato obrigatório, exatamente estas chaves, por exemplo: "
+            + EXEMPLO_JSON_ANALISE + "\nSnapshot:\n" + contexto
         )
         max_tokens, formato = 600, "json"
     texto = _chamar_ollama(
@@ -144,15 +164,24 @@ def consultar_ia(api_key, snapshot, pergunta=None, modelo=MODELO_PADRAO, timeout
         timeout=timeout, max_tokens=max_tokens, temperatura=0.2, formato=formato,
     )
     if not pergunta:
-        candidato = texto.strip()
-        if candidato.startswith("```"):
-            candidato = candidato.strip("`")
-            if candidato.lower().startswith("json"):
-                candidato = candidato[4:].strip()
-        try:
-            json.loads(candidato)
-        except Exception:
-            raise RuntimeError("A IA local retornou análise fora do formato JSON esperado. Solicite nova análise.") from None
+        if _analise_valida(texto):
+            return texto
+        # Modelos pequenos às vezes devolvem um JSON com chaves erradas. Tenta mais uma vez,
+        # lembrando o formato; se falhar de novo, avisa em vez de exibir "OBSERVADOR 0%".
+        texto = _chamar_ollama(
+            modelo,
+            [
+                {"role": "system", "content": INSTRUCOES_BASE},
+                {"role": "user", "content": prompt + "\nSua resposta anterior não seguiu o formato. "
+                 "Responda APENAS com um JSON neste formato: " + EXEMPLO_JSON_ANALISE},
+            ],
+            timeout=timeout, max_tokens=max_tokens, temperatura=0.2, formato=formato,
+        )
+        if not _analise_valida(texto):
+            raise RuntimeError(
+                "A IA local respondeu fora do formato esperado (faltaram as chaves 'sinal' e 'resumo'). "
+                "Solicite nova análise ou use o chat da IA."
+            )
     return texto
 
 

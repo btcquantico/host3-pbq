@@ -86,6 +86,51 @@ AJUSTE_RESERVA_MAX_BTC = 0.00001
 STOP_LOSS_EMERGENCIA_PCT = 0.06
 
 COOLDOWN_SEGUNDOS = 60
+
+# Ajustes do painel que devem valer depois de reiniciar o Host. Arquivo opcional,
+# local e sem segredos: configuracoes_locais.json (ao lado deste programa).
+CONFIG_LOCAL_PATH = Path(__file__).with_name("configuracoes_locais.json")
+
+
+def carregar_config_local():
+    """Lê configuracoes_locais.json. Valores inválidos ou fora da faixa são ignorados."""
+    try:
+        if not CONFIG_LOCAL_PATH.exists():
+            return {}
+        dados = json.loads(CONFIG_LOCAL_PATH.read_text(encoding="utf-8"))
+        saida = {}
+        try:
+            pct = float(dados.get("protecao_extrema_pct"))
+            if 1.0 <= pct <= 100.0:
+                saida["protecao_extrema_pct"] = pct
+        except (TypeError, ValueError):
+            pass
+        try:
+            maximo = float(dados.get("max_posicao_usdt"))
+            if MIN_OPERACAO_USDT <= maximo <= 5000.0:
+                saida["max_posicao_usdt"] = maximo
+        except (TypeError, ValueError):
+            pass
+        return saida
+    except Exception:
+        return {}
+
+
+def salvar_config_local(protecao_pct, max_posicao):
+    """Grava os ajustes do painel de forma atômica. Retorna True se gravou."""
+    try:
+        tmp = CONFIG_LOCAL_PATH.with_suffix(".json.tmp")
+        tmp.write_text(
+            json.dumps(
+                {"protecao_extrema_pct": float(protecao_pct), "max_posicao_usdt": float(max_posicao)},
+                ensure_ascii=False, indent=2,
+            ),
+            encoding="utf-8",
+        )
+        os.replace(tmp, CONFIG_LOCAL_PATH)
+        return True
+    except Exception:
+        return False
 REFRESH_SEGUNDOS = 5
 
 # MODO REAL: o botão lateral é a autorização explícita para operar.
@@ -179,6 +224,8 @@ def inicializar_estado():
 
         "max_posicao_usdt": MAX_POSICAO_USDT_PADRAO,
 
+        "protecao_extrema_pct": STOP_LOSS_EMERGENCIA_PCT * 100,
+
         "cooldown_ate": 0.0,
 
         "ultimo_snapshot": None,
@@ -245,6 +292,8 @@ def inicializar_estado():
         "bot_livro_trade_ids": [],
         "bot_livro_ordem_clientes": {},
         "bot_ajustes_reserva": [],
+        "bot_compensacoes_poeira": [],
+        "bot_poeira_retirada": [],
 
         "ultima_atualizacao_tela": time.time(),
     }
@@ -253,6 +302,11 @@ def inicializar_estado():
 
         if chave not in st.session_state:
             st.session_state[chave] = valor
+
+    if not st.session_state.get("config_local_aplicada"):
+        for chave, valor in carregar_config_local().items():
+            st.session_state[chave] = valor
+        st.session_state.config_local_aplicada = True
 
 
 inicializar_estado()
@@ -2281,6 +2335,7 @@ def salvar_livro_pbq():
         "bot_entradas_externas", "bot_ordens_reconstruidas", "bot_pbq_ordens_encontradas",
         "bot_livro_ultimo_timestamp", "bot_livro_trade_ids", "bot_livro_ordem_clientes",
         "lucro_total", "prejuizo_total", "bot_ajustes_reserva",
+        "bot_compensacoes_poeira", "bot_poeira_retirada",
     )
     dados = {k: st.session_state.get(k) for k in campos}
     payload = {"versao": LIVRO_PBQ_VERSAO, "ativo": ATIVO, "atualizado_em": agora_str(), "estado": dados}
@@ -2399,14 +2454,39 @@ def _sincronizar_livro_pbq_incremental(exchange):
             if cid.startswith("PBQ_"):
                 existente = next((x for x in lotes if str(x.get("Order ID entrada")) == oid), None)
                 if existente:
-                    anterior = float(existente.get("BTC") or 0)
-                    custo_ant = float(existente.get("Valor entrada") or 0)
-                    taxa_ant = float(existente.get("Taxa compra") or 0)
-                    novo = anterior + qtd_liquida
-                    existente["BTC"] = novo
-                    existente["Valor entrada"] = custo_ant + custo
-                    existente["Taxa compra"] = taxa_ant + taxa_usdt
-                    existente["Preço entrada"] = (custo_ant + custo) / novo if novo else 0
+                    pares = [
+                        (str(f.get("id") or (f.get("info") or {}).get("id") or ""), f)
+                        for f in fills
+                    ]
+                    if "_trade_ids" not in existente:
+                        # Lote criado pela compra ao vivo: ele já contém a ordem inteira.
+                        # NÃO soma de novo (isso duplicava o lote e travava a reserva);
+                        # apenas registra que esses fills já estão incluídos.
+                        existente["_trade_ids"] = [i for i, _ in pares if i]
+                    else:
+                        # Lote já controlado por fill: soma somente fills ainda não incluídos
+                        # (preenchimento parcial que chegou numa sincronização posterior).
+                        conhecidos = set(str(i) for i in existente["_trade_ids"])
+                        adicionais = [(i, f) for i, f in pares if i and i not in conhecidos]
+                        if adicionais:
+                            add_btc = add_custo = add_taxa_usdt = 0.0
+                            for _i, f in adicionais:
+                                q = float(f.get("amount") or 0)
+                                pr = float(f.get("price") or 0)
+                                c = float(f.get("cost") or (q * pr))
+                                fb, fu = extrair_taxas_detalhadas(f, pr)
+                                add_btc += max(0.0, q - fb)
+                                add_custo += c
+                                add_taxa_usdt += fu
+                            anterior = float(existente.get("BTC") or 0)
+                            custo_ant = float(existente.get("Valor entrada") or 0)
+                            taxa_ant = float(existente.get("Taxa compra") or 0)
+                            novo_btc = anterior + add_btc
+                            existente["BTC"] = novo_btc
+                            existente["Valor entrada"] = custo_ant + add_custo
+                            existente["Taxa compra"] = taxa_ant + add_taxa_usdt
+                            existente["Preço entrada"] = (custo_ant + add_custo) / novo_btc if novo_btc else 0
+                            existente["_trade_ids"] = sorted(conhecidos | {i for i, _ in adicionais})
                 else:
                     lote = registrar_lote_aberto({
                         "id": oid, "amount": qtd_liquida,
@@ -2415,6 +2495,11 @@ def _sincronizar_livro_pbq_incremental(exchange):
                     }, "PBQ NOVO — SINCRONIZADO")
                     if lote:
                         lote["_timestamp_ms"] = ts
+                        lote["_trade_ids"] = [
+                            str(f.get("id") or (f.get("info") or {}).get("id") or "")
+                            for f in fills
+                            if f.get("id") or (f.get("info") or {}).get("id")
+                        ]
                         lotes.append(lote)
             else:
                 if qtd_liquida > 0:
@@ -2462,6 +2547,12 @@ def _sincronizar_livro_pbq_incremental(exchange):
     custo_pbq = sum(float(x.get("Valor entrada") or 0) + float(x.get("Taxa compra") or 0) for x in lotes)
     saldo_real = float(st.session_state.get("binance_real_btc") or 0)
     saldo_livre = float(st.session_state.get("binance_real_btc_livre") or 0)
+    # Falta minúscula de reserva: compensa pela poeira (nunca por lote vendável).
+    lotes, _comp_poeira, _det_poeira = compensar_falta_com_poeira(lotes, saldo_livre)
+    if _comp_poeira > 0:
+        registrar_compensacao_poeira(_comp_poeira, _det_poeira, saldo_livre)
+        btc_pbq = sum(float(x.get("BTC") or 0) for x in lotes)
+        custo_pbq = sum(float(x.get("Valor entrada") or 0) + float(x.get("Taxa compra") or 0) for x in lotes)
     contabilizado = btc_pbq + btc_externo
     diferenca = contabilizado - saldo_real
     # Não exigimos que o livro PBQ explique todo o patrimônio da carteira.
@@ -2566,6 +2657,137 @@ def ajustar_reserva_pbq_confirmado():
     if not salvar_livro_pbq():
         return False, "Ajuste aplicado, mas o livro não pôde ser salvo; operações seguem bloqueadas."
     return compativel, st.session_state.bot_recuperacao_diagnostico
+
+
+MAX_COMPENSACOES_POEIRA_DIA = 3
+
+
+def compensar_falta_com_poeira(lotes, livre):
+    """Compensa uma falta MINÚSCULA de reserva usando somente a poeira.
+
+    Poeira = lotes com menos BTC que o mínimo vendável da Binance (resíduos de vendas).
+    Só compensa quando a falta é menor que 1 passo mínimo (0,00001 BTC), cabe inteira na
+    poeira existente e não passou do limite diário. Nunca reduz um lote vendável.
+    Retorna (lotes_novos, btc_compensado, detalhes). Se não puder, não altera nada."""
+    lotes = [dict(x) for x in lotes]
+    total = sum(float(x.get("BTC") or 0) for x in lotes)
+    falta = total - float(livre or 0)
+    if falta <= 1e-8 or falta >= BINANCE_MIN_BTC_VENDA:
+        return lotes, 0.0, []
+    hoje = time.strftime("%Y-%m-%d")
+    de_hoje = [x for x in (st.session_state.get("bot_compensacoes_poeira") or []) if x.get("data") == hoje]
+    if len(de_hoje) >= MAX_COMPENSACOES_POEIRA_DIA:
+        return lotes, 0.0, []
+    poeira = [x for x in lotes if 0 < float(x.get("BTC") or 0) < BINANCE_MIN_BTC_VENDA - 1e-12]
+    if falta > sum(float(x.get("BTC") or 0) for x in poeira) + 1e-12:
+        return lotes, 0.0, []
+    restante = falta
+    detalhes = []
+    for lote in poeira:
+        if restante <= 1e-12:
+            break
+        btc = float(lote.get("BTC") or 0)
+        uso = min(btc, restante)
+        lote["BTC"] = btc - uso
+        restante -= uso
+        detalhes.append({"lote": str(lote.get("Lote ID") or lote.get("Order ID entrada") or ""), "btc": uso})
+    lotes = [x for x in lotes if float(x.get("BTC") or 0) > 1e-12]
+    return lotes, falta, detalhes
+
+
+def registrar_compensacao_poeira(compensado, detalhes, livre):
+    """Grava no livro e no chat a compensação automática (é um aviso, não um bloqueio)."""
+    registro = {
+        "hora": agora_str(), "data": time.strftime("%Y-%m-%d"),
+        "falta_btc": compensado, "btc_livre": livre, "lotes": detalhes,
+    }
+    st.session_state.bot_compensacoes_poeira = (
+        list(st.session_state.get("bot_compensacoes_poeira") or []) + [registro]
+    )[-100:]
+    st.session_state.chat_historico.append({
+        "hora": agora_str(), "autor": "Risco",
+        "mensagem": (
+            f"Compensação automática pela poeira: {compensado:.8f} BTC (aviso, não bloqueio). "
+            "Se isso aparecer com frequência, investigue a causa."
+        ),
+    })
+
+
+def retirar_poeira_do_livro_confirmado():
+    """Tira os resíduos (poeira) do livro, depois de confirmação do usuário.
+
+    Use quando for converter/enviar essa poeira para fora: o Host deixa de reservá-la, então
+    a reserva não trava. O BTC continua na carteira como saldo externo, fora das operações."""
+    lotes = [dict(x) for x in (st.session_state.get("entradas_abertas") or [])]
+    poeira = [x for x in lotes if 0 < float(x.get("BTC") or 0) < BINANCE_MIN_BTC_VENDA - 1e-12]
+    if not poeira:
+        return False, "Não há poeira para retirar do livro."
+    ids = {id(x) for x in poeira}
+    restantes = [x for x in lotes if id(x) not in ids]
+    btc_p = sum(float(x.get("BTC") or 0) for x in poeira)
+    custo_p = sum(float(x.get("Valor entrada") or 0) + float(x.get("Taxa compra") or 0) for x in poeira)
+    registro = {
+        "hora": agora_str(), "data": time.strftime("%Y-%m-%d"), "btc": btc_p, "custo_usdt": custo_p,
+        "lotes": [str(x.get("Lote ID") or x.get("Order ID entrada") or "") for x in poeira],
+        "origem": "confirmado pelo usuário no painel",
+    }
+    livre = float(st.session_state.get("binance_real_btc_livre") or 0)
+    novo_btc = sum(float(x.get("BTC") or 0) for x in restantes)
+    custo = sum(float(x.get("Valor entrada") or 0) + float(x.get("Taxa compra") or 0) for x in restantes)
+    st.session_state.entradas_abertas = restantes
+    st.session_state.bot_poeira_retirada = (list(st.session_state.get("bot_poeira_retirada") or []) + [registro])[-100:]
+    st.session_state.bot_btc = novo_btc
+    st.session_state.bot_custo_usdt = custo
+    st.session_state.bot_preco_medio = custo / novo_btc if novo_btc else 0.0
+    st.session_state.preco_medio = st.session_state.bot_preco_medio
+    st.session_state.preco_entrada = st.session_state.bot_preco_medio
+    st.session_state.capital_total_posicao = custo
+    st.session_state.posicao_aberta = novo_btc > 1e-12
+    st.session_state.entradas_posicao = len(restantes)
+    compativel = novo_btc <= livre + 1e-8
+    st.session_state.bot_estado_recuperado = compativel
+    st.session_state.bot_custo_validado = compativel and len(st.session_state.get("bot_ordens_reconstruidas") or []) > 0
+    st.session_state.chat_historico.append({
+        "hora": agora_str(), "autor": "Risco",
+        "mensagem": f"Poeira de {btc_p:.8f} BTC retirada do livro (confirmado pelo usuário).",
+    })
+    if not salvar_livro_pbq():
+        return False, "Poeira retirada em memória, mas o livro não pôde ser salvo; operações seguem bloqueadas."
+    return True, f"Poeira de {btc_p:.8f} BTC retirada do livro. Ela continua na carteira como saldo externo."
+
+
+def motivo_nao_comprar(consenso, preco):
+    """Uma frase explicando o que impede uma NOVA compra agora; None se nada impede."""
+    ss = st.session_state
+    if not ss.get("robo_ligado", False):
+        return "Robôs desligados: ligue 'Robôs ligados' na barra lateral."
+    if not EXECUCAO_REAL_HABILITADA or not MODO_REAL_TRADING:
+        return "Execução real desabilitada no código."
+    if ss.get("binance_real") is not True:
+        return "Binance não conectada."
+    if not ss.get("bot_estado_recuperado") or not ss.get("bot_custo_validado"):
+        return "Operações bloqueadas: reserva PBQ não validada (veja o aviso de Recuperação do robô)."
+    if ss.get("ordem_compra_em_andamento"):
+        return "Há uma ordem de compra em andamento."
+    if consenso != "COMPRA":
+        return f"Gerente em {consenso}: ainda sem consenso de compra."
+    if ss.get("posicao_aberta") and preco and ss.get("preco_medio"):
+        variacao = preco / ss.preco_medio - 1
+        limite = float(ss.get("protecao_extrema_pct", STOP_LOSS_EMERGENCIA_PCT * 100)) / 100.0
+        if limite < 1.0 and variacao <= -limite:
+            return (
+                f"Proteção extrema ativa: posição em {variacao * 100:+.1f}% (limite -{limite * 100:.0f}%); "
+                "novas compras pausadas. Ajuste na barra lateral."
+            )
+        espaco = float(ss.max_posicao_usdt) - float(ss.bot_btc) * preco
+        if espaco < MIN_OPERACAO_USDT:
+            return f"Sem espaço na posição: ${max(espaco, 0):.2f} livres no limite de ${float(ss.max_posicao_usdt):.0f}."
+    restante = COOLDOWN_SEGUNDOS - (time.time() - float(ss.get("ultima_compra_epoch") or 0))
+    if restante > 0:
+        return f"Intervalo entre compras: aguarde {int(restante)} s."
+    if float(ss.get("binance_real_usdt_livre") or 0) < float(ss.get("operacao_usdt") or 0):
+        return f"USDT disponível insuficiente: ${float(ss.get('binance_real_usdt_livre') or 0):.2f}."
+    return None
 
 
 # ============================================================
@@ -2885,6 +3107,14 @@ def recuperar_posicao_real():
         # cobre integralmente a reserva PBQ. O excedente fica externo/não atribuído.
         btc_livre_real = float(st.session_state.get("binance_real_btc_livre") or 0)
         btc_total_real = float(st.session_state.get("binance_real_btc") or 0)
+        lotes, _comp_poeira, _det_poeira = compensar_falta_com_poeira(lotes, btc_livre_real)
+        if _comp_poeira > 0:
+            registrar_compensacao_poeira(_comp_poeira, _det_poeira, btc_livre_real)
+            btc_bot = sum(float(x.get("BTC") or 0) for x in lotes)
+            custo_restante = sum(
+                float(x.get("Valor entrada") or 0) + float(x.get("Taxa compra") or 0)
+                for x in lotes
+            )
         tolerancia_btc = 0.00000001
         btc_externo = max(0.0, sum(float(x.get("btc_restante") or 0) for x in entradas_externas))
         btc_contabilizado = btc_bot + btc_externo
@@ -3182,13 +3412,17 @@ def executar_ciclo_automatico(exchange):
             # Stop loss antigo não é usado como saída normal. Em uma queda
             # excepcional, apenas registra a condição para não transformar
             # volatilidade comum em prejuízo realizado.
-            if variacao <= -STOP_LOSS_EMERGENCIA_PCT:
+            _limite_protecao = float(
+                st.session_state.get("protecao_extrema_pct", STOP_LOSS_EMERGENCIA_PCT * 100)
+            ) / 100.0
+            if _limite_protecao < 1.0 and variacao <= -_limite_protecao:
                 st.session_state.chat_historico.append({
                     "hora": agora_str(),
                     "autor": "Gerente",
                     "mensagem": (
-                        f"ALERTA: posição em {variacao * 100:+.2f}%. "
-                        "Proteção extrema atingida; venda automática continua bloqueada pela estratégia de acumulação."
+                        f"ALERTA: posição em {variacao * 100:+.2f}% (proteção extrema em -{_limite_protecao * 100:.0f}%). "
+                        "Novas compras pausadas; não há venda no prejuízo (estratégia de acumulação). "
+                        "Para continuar comprando em queda, ajuste a proteção na barra lateral."
                     ),
                 })
 
@@ -3374,6 +3608,14 @@ if st.session_state.get("bot_recuperacao_diagnostico"):
         "🔄 Recuperação do robô: " + str(st.session_state.bot_recuperacao_diagnostico)
     )
 
+_comp_ui = st.session_state.get("bot_compensacoes_poeira") or []
+if _comp_ui:
+    st.caption(
+        f"🧹 Compensações automáticas pela poeira: {len(_comp_ui)} "
+        f"(última: {float(_comp_ui[-1].get('falta_btc') or 0):.8f} BTC às {_comp_ui[-1].get('hora')}). "
+        "É um aviso, não um bloqueio. Se aparecerem com frequência, investigue a causa."
+    )
+
 if MOVIMENTOS_EXTERNOS_ERRO:
     st.warning(
         "movimentos_externos_locais.json foi IGNORADO por erro de leitura: "
@@ -3444,15 +3686,28 @@ if st.session_state.get("binance_real") is True:
         st.session_state.binance_real_epoch = 0.0
         st.rerun()
 
+def _sincronizar_widget(nome_estado, chave_widget):
+    """Dá identidade fixa (key) ao campo da barra lateral.
+
+    Sem key, o Streamlit recria o campo a cada mudança de valor, e cliques durante essa
+    recriação podem cair no campo errado (ex.: ligar o robô sem querer). Com key, o campo
+    mantém o valor do usuário e ainda acompanha mudanças feitas pelo próprio código."""
+    atual = st.session_state.get(nome_estado)
+    ultimo = st.session_state.get("_ultimo_" + chave_widget)
+    if chave_widget not in st.session_state or (ultimo is not None and atual != ultimo):
+        st.session_state[chave_widget] = atual
+
+
 # ============================================================
 # SIDEBAR
 # ============================================================
 
 st.sidebar.title("⚙️ Central de Controle")
 
+_sincronizar_widget("robo_ligado", "w_robo_ligado")
 st.session_state.robo_ligado = st.sidebar.toggle(
     "Robôs ligados — AUTORIZAR OPERAÇÕES REAIS",
-    value=st.session_state.robo_ligado,
+    key="w_robo_ligado",
     help=(
         "Ligado: autoriza operações reais na Binance, sempre sob as regras da Mesa. "
         "Compras exigem sincronia de Técnico, Fluxo e Macro + Risco aprovado. "
@@ -3461,6 +3716,7 @@ st.session_state.robo_ligado = st.sidebar.toggle(
         "Desligado: nenhuma ordem real é enviada."
     ),
 )
+st.session_state._ultimo_w_robo_ligado = st.session_state.robo_ligado
 
 if st.session_state.robo_ligado:
     st.sidebar.warning(
@@ -3484,21 +3740,54 @@ st.session_state.perfil = st.sidebar.selectbox(
     ].index(st.session_state.perfil),
 )
 
+_sincronizar_widget("operacao_usdt", "w_operacao_usdt")
 st.session_state.operacao_usdt = st.sidebar.number_input(
     "Capital por entrada (USDT)",
     min_value=float(MIN_OPERACAO_USDT),
     max_value=1000.0,
-    value=float(st.session_state.operacao_usdt),
     step=1.0,
+    key="w_operacao_usdt",
 )
+st.session_state._ultimo_w_operacao_usdt = st.session_state.operacao_usdt
 
+_prot_antes = float(st.session_state.protecao_extrema_pct)
+_max_antes = float(st.session_state.max_posicao_usdt)
+
+_sincronizar_widget("max_posicao_usdt", "w_max_posicao_usdt")
 st.session_state.max_posicao_usdt = st.sidebar.number_input(
     "Máximo da posição (USDT)",
     min_value=float(MIN_OPERACAO_USDT),
     max_value=5000.0,
-    value=float(st.session_state.max_posicao_usdt),
     step=5.0,
+    key="w_max_posicao_usdt",
 )
+st.session_state._ultimo_w_max_posicao_usdt = st.session_state.max_posicao_usdt
+
+_sincronizar_widget("protecao_extrema_pct", "w_protecao_extrema_pct")
+st.session_state.protecao_extrema_pct = st.sidebar.number_input(
+    "Proteção extrema (%): pausar novas compras se a posição cair",
+    min_value=1.0,
+    max_value=100.0,
+    step=1.0,
+    key="w_protecao_extrema_pct",
+    help=(
+        "Padrão 6%. Se a posição ficar esse percentual abaixo do preço médio, o robô registra "
+        "um alerta e NÃO faz novas compras (ele nunca vende no prejuízo). Use 100 para desativar: "
+        "o robô continua comprando em queda, limitado pelo USDT disponível e pelo máximo da posição."
+    ),
+)
+st.session_state._ultimo_w_protecao_extrema_pct = st.session_state.protecao_extrema_pct
+if float(st.session_state.protecao_extrema_pct) >= 100.0:
+    st.sidebar.warning(
+        "Proteção extrema DESATIVADA: o robô pode continuar comprando durante uma queda longa, "
+        "até acabar o USDT ou atingir o máximo da posição."
+    )
+
+if (
+    float(st.session_state.protecao_extrema_pct) != _prot_antes
+    or float(st.session_state.max_posicao_usdt) != _max_antes
+):
+    salvar_config_local(st.session_state.protecao_extrema_pct, st.session_state.max_posicao_usdt)
 
 st.sidebar.markdown("---")
 st.sidebar.subheader("🧠 IA Central")
@@ -3755,6 +4044,12 @@ def _painel_dinamico_corpo():
         m5.metric("Oportunidades VENDA", st.session_state.oportunidades_venda)
         m6.metric("Operações reais", st.session_state.operacoes_executadas)
 
+        _motivo_compra = motivo_nao_comprar(consenso, preco_atual)
+        st.caption(
+            "ℹ️ Nova compra agora: "
+            + (_motivo_compra if _motivo_compra else "nenhum bloqueio; a compra sai assim que o consenso for COMPRA.")
+        )
+
         if analises:
             tabela_robos = []
             for nome in ["Técnico", "Fluxo", "Macro", "Risco", "Fibonacci"]:
@@ -3847,7 +4142,11 @@ def _painel_dinamico_corpo():
             resultado_estimado = valor_posicao - st.session_state.capital_total_posicao - st.session_state.taxas_binance_compra - st.session_state.taxas_plataforma_compra
 
             p1, p2, p3, p4, p5 = st.columns(5)
-            p1.metric("Entradas", st.session_state.entradas_posicao)
+            p1.metric(
+                "Entradas",
+                sum(1 for x in (st.session_state.entradas_abertas or [])
+                    if float(x.get("BTC") or 0) >= BINANCE_MIN_BTC_VENDA - 1e-12),
+            )
             p2.metric("Preço médio", formatar_usdt(st.session_state.preco_medio))
             p3.metric("BTC", f"{st.session_state.bot_btc:.8f}")
             p4.metric("Variação", f"{variacao * 100:+.3f}%")
@@ -3861,7 +4160,32 @@ def _painel_dinamico_corpo():
             )
 
             if st.session_state.entradas_abertas:
-                st.dataframe(pd.DataFrame(st.session_state.entradas_abertas), use_container_width=True, hide_index=True)
+                _vendaveis = [x for x in st.session_state.entradas_abertas
+                              if float(x.get("BTC") or 0) >= BINANCE_MIN_BTC_VENDA - 1e-12]
+                _poeira = [x for x in st.session_state.entradas_abertas
+                           if 0 < float(x.get("BTC") or 0) < BINANCE_MIN_BTC_VENDA - 1e-12]
+                if _poeira:
+                    _btc_poeira = sum(float(x.get("BTC") or 0) for x in _poeira)
+                    st.caption(
+                        f"🧹 Poeira acumulada: {len(_poeira)} resíduo(s) = {_btc_poeira:.8f} BTC "
+                        f"(≈ {formatar_usdt(_btc_poeira * preco_atual)}). Fica reservada e o Gerente a ignora; "
+                        f"não pode ser vendida sozinha (mínimo da Binance: {BINANCE_MIN_BTC_VENDA:.5f} BTC)."
+                    )
+                    _conf_poeira = st.checkbox(
+                        "Vou converter/enviar essa poeira para fora e quero tirá-la do livro "
+                        "(o Host deixa de reservá-la).",
+                        key="retirar_poeira_confirmar",
+                    )
+                    if st.button("Retirar poeira do livro", key="retirar_poeira_aplicar", disabled=not _conf_poeira):
+                        st.session_state.bot_ajuste_reserva_msg = retirar_poeira_do_livro_confirmado()
+                        st.rerun()
+                if _vendaveis:
+                    _df_lotes = pd.DataFrame(_vendaveis)
+                    _df_lotes = _df_lotes[[c for c in _df_lotes.columns if not str(c).startswith("_")]]
+                    st.dataframe(
+                        _df_lotes, use_container_width=True, hide_index=True,
+                        **({"height": 390} if len(_df_lotes) > 10 else {}),
+                    )
         else:
             st.info("Nenhuma posição aberta no momento.")
 
@@ -3932,6 +4256,7 @@ def _painel_dinamico_corpo():
                 pd.DataFrame(st.session_state.historico_operacoes).tail(50).iloc[::-1].reset_index(drop=True),
                 use_container_width=True,
                 hide_index=True,
+                **({"height": 390} if len(st.session_state.historico_operacoes) > 10 else {}),
             )
         else:
             st.info("Nenhuma operação concluída ainda. As entradas abertas aparecem na seção Posição atual.")
@@ -3942,6 +4267,7 @@ def _painel_dinamico_corpo():
                 pd.DataFrame(st.session_state.historico_decisoes).tail(50).iloc[::-1].reset_index(drop=True),
                 use_container_width=True,
                 hide_index=True,
+                **({"height": 390} if len(st.session_state.historico_decisoes) > 10 else {}),
             )
         else:
             st.info("Aguardando decisões dos robôs...")
