@@ -13,3 +13,5 @@ diagnostico_btc_*.txt
 __pycache__/
 *.pyc
 Host3_Iniciar.exe
+
+configuracoes_locais.json
