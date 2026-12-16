@@ -16,3 +16,12 @@ MUDANÇAS
 4) Movimentos externos (cartão, conversões) saem do código e vão para movimentos_externos_locais.json.
 5) Painéis (Central dos Robôs, IA Central, Fibonacci, Posição atual, Chat, Históricos) voltam a ser
    st.expander nativos, estáveis com a atualização automática de 5 segundos.
+6) Proteção extrema ajustável na barra lateral (padrão 6%; 100 desativa) e gravada em
+   configuracoes_locais.json. Abaixo do limite, o robô pausa NOVAS compras; nunca vende no prejuízo.
+7) Correção da duplicação de lote: o lote criado ao vivo não é mais somado de novo na sincronização.
+8) Poeira acumulada (resíduos < 0,00001 BTC) em linha própria, com botão de retirada do livro;
+   compensação automática de faltas minúsculas pela poeira (aviso, não bloqueio; máx. 3 por dia).
+9) "Nova compra agora": frase na Central dos Robôs explicando por que o robô não comprou.
+10) Tabelas com altura fixa (~10 linhas) e rolagem; IA com validação do JSON e nova tentativa.
+11) Correções: tabelas não passam mais height=None (erro em versões novas do Streamlit) e os campos da
+     barra lateral (Robôs ligados, capital, máximo da posição, proteção) ganharam identidade fixa (key).

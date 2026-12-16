@@ -1,12 +1,14 @@
 # Host 3 — Plataforma Bitcoin Quântica (PBQ)
+
+Robô de acompanhamento e negociação de **BTC/USDT no mercado Spot da Binance**, com painel em Streamlit,
+inicialização por dois cliques no Windows e IA local opcional (Ollama). Projeto **open source, gratuito e em fase BETA**.
+
 > ## 🚀 Começo rápido (Windows)
 > 1. Instale o **Python** em https://www.python.org/downloads/ (marque **Add python.exe to PATH**).
 > 2. **Só na primeira vez:** dê dois cliques em **`INSTALAR_DEPENDENCIAS.bat`** e espere terminar.
 > 3. Dê dois cliques em **`ABRIR_HOST3.vbs`**. Sem o passo 2, o Host não abre.
-> 4. A mensagem "IA: consulta indisponível" é normal sem o Ollama. O robô funciona sem ele.
-
-Robô de acompanhamento e negociação de **BTC/USDT no mercado Spot da Binance**, com painel em Streamlit,
-inicialização por dois cliques no Windows e IA local opcional (Ollama). Projeto **open source, gratuito e em fase BETA**.
+> 4. "IA: consulta indisponível" é normal sem o Ollama; o robô funciona sem ele.
+> 5. Desligue a **tradução automática** do navegador nessa aba.
 
 > ## ⚠️ Leia antes de usar
 > - Este software pode enviar **ordens reais** com o seu dinheiro. Ele é **beta**: pode ter erros.
@@ -19,7 +21,9 @@ inicialização por dois cliques no Windows e IA local opcional (Ollama). Projet
 - **Lotes PBQ**: cada compra do robô é um lote independente, identificado na Binance pelo `clientOrderId` que começa com `PBQ_`. Cada lote tem a própria meta de **+3% líquido** depois das taxas.
 - **O robô só mexe no BTC que ele mesmo comprou.** BTC que você comprou à mão, recebeu ou deixou na carteira é tratado como "externo" e não é vendido pelo robô.
 - **Reconciliação**: ao abrir, o Host confere os lotes com o saldo livre da Binance. Se o BTC livre for **menor** que a soma dos lotes, ele **bloqueia as operações** (`RESERVA PBQ NÃO COBERTA`) para proteger o seu patrimônio.
-- Limites padrão: **11 USDT por entrada** e **60 USDT de posição máxima** (alteráveis no painel).
+- **Regra de acumulação:** cada lote só é vendido com lucro líquido de pelo menos +3%. O robô **nunca realiza prejuízo**, mas isso também significa que **pode ficar parado, com o dinheiro preso, por semanas ou meses** se o preço cair. A regra **não protege o valor do seu capital**.
+- **Proteção extrema (padrão −6%):** quando a posição fica mais de 6% abaixo do preço médio, o robô **pausa novas compras** (e continua sem vender no prejuízo). Ajustável na barra lateral; **100 desativa**, e o robô passa a comprar durante a queda, limitado pelo USDT disponível e pelo máximo da posição. O padrão conservador é o recomendado para quem está começando.
+- Limites padrão: **11 USDT por entrada** e **60 USDT de posição máxima** (alteráveis no painel e gravados em `configuracoes_locais.json`).
 - Apenas **Spot**: sem margem, sem futuros, **sem funções de saque ou transferência**.
 - A IA local (Ollama + `qwen2.5:3b`) é **consultiva**: conversa e análises, nunca envia ordens.
 
@@ -51,6 +55,15 @@ Crie a chave em *Gerenciamento de API* na Binance com:
 Cole a Key e o Secret nos campos de conexão da Binance, na tela principal do Host. Eles ficam só na memória da sessão e **não são gravados em disco**.
 Nada começa sozinho: é preciso conectar a API e **ligar explicitamente** "Robôs ligados — AUTORIZAR OPERAÇÕES REAIS".
 
+## Poeira (resíduos de venda)
+A Binance só aceita vender em múltiplos de 0,00001 BTC. Quando um lote é vendido, sobra um resíduo de alguns milésimos de BTC.
+O Host chama isso de **poeira**: aparece como uma linha de resumo em *Posição atual*, fica reservada e o Gerente a ignora.
+- Faltas **minúsculas** de reserva (menores que 0,00001 BTC) que caibam na poeira são **compensadas automaticamente por ela**, com aviso e registro no livro (máximo de 3 por dia). **Faltas maiores continuam bloqueando.**
+- Se quiser converter ou enviar a poeira para fora, use **"Retirar poeira do livro"** (com confirmação) **antes**; senão o Host entende que o BTC sumiu e bloqueia.
+
+## Por que o robô não comprou?
+Na *Central dos Robôs* há a linha **"Nova compra agora"**, que mostra o motivo atual: robôs desligados, reserva não validada, Gerente aguardando, proteção extrema, sem espaço na posição, intervalo entre compras ou USDT insuficiente. O contador "Oportunidades COMPRA" conta sinais, e não compras possíveis.
+
 ## Pagamentos do cartão e outros movimentos fora do robô
 Cada pessoa usa a exchange de um jeito: cartão Binance que debita BTC, compra manual na queda, conversão de poeira, resgate do Earn…
 Esses movimentos **não aparecem nos trades** e fazem a carteira parecer menor que os lotes. Registre-os em
@@ -66,36 +79,19 @@ O Host prefere **bloquear** a operar com dados que não fecham. Se aparecer `RES
 
 ## Estado do projeto e roadmap
 - **Hoje:** Binance Spot, par BTC/USDT.
-- Link para abrir conta na binance: https://www.binance.com/register?ref=212363897 
 - **Ideias futuras** (contribuições bem-vindas): modo de simulação sem dinheiro real; acumulador de poeira (resíduos abaixo do mínimo); suporte a outras corretoras via `ccxt` — cada corretora tem taxas, quantidades mínimas, nomes de parâmetros e históricos diferentes, então exige um adaptador e testes reais por corretora; instalador com Python embutido.
 
 ## Testes
 ```
-python tests/test_reserva_e_taxas.py
+python tests/rodar_todos.py
 ```
 
 ## Contribuir
 Leia o [`CONTRIBUTING.md`](CONTRIBUTING.md). Relatos de uso real (como você opera na sua conta) ajudam muito a achar casos que o robô ainda não conhece.
 
 ## Doação (opcional)
-O uso é gratuito. Se quiser ajudar no desenvolvimento, doação voluntária 
-Bitcoin:
-
-bc1qg29heq9n8nmvve4mn59strtsjte7zrgl5chakq
-
-USDT: BSC BNB Smart Chain (BEP20)
-
-0x2136e390bd6db0fda345aa9a7764795c72f12296
-
-USDT: TRON Tron
-
-TPSsPvudggKmKMaqKLUfb1ponDD54488Tw 
-
-confira a rede a ser enviada rede diferente os fundos serao perdidos ou retornados a carteira de origem 
-
+O uso é gratuito. Se quiser ajudar, doação voluntária em Bitcoin:
+`bc1qg29heq9n8nmvve4mn59strtsjte7zrgl5chakq`
 
 ## Licença
 [MIT](LICENSE) — uso livre, **sem garantia de qualquer tipo**.
-
-
-                                                                                     Eclesiastes 11:1-2
